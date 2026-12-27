@@ -1,0 +1,175 @@
+# AGENTS.md
+
+Guidance for coding agents working in this repository.
+
+## Project summary
+
+`simpleexpress` is a small, convention-based loader for Express 5 applications. Instead
+of requiring a user to wire up every router, middleware function, and helper plugin by
+hand, it scans a project directory for conventional folders (`routes/`, `middleware/`,
+`plugins/`) and mounts what it finds. A user should only have to think about the
+middleware and plugins their app needs.
+
+The project is written in TypeScript and ships as a dual ESM/CJS package with declarations
+for both entry points. The 2.0 API is intentionally small and has no side effects: it
+loads conventions and returns an Express app; the caller starts the server.
+
+## Tooling and commands
+
+- **Language:** TypeScript, strict mode (`module: NodeNext`).
+- **Build:** `tsup` emits ESM (`dist/index.js`), CJS (`dist/index.cjs`), and matching
+  declarations (`dist/index.d.ts`, `dist/index.d.cts`).
+- **Tests:** Vitest with V8 coverage via `@vitest/coverage-v8` (version matched to Vitest).
+- **Lint/format:** ESLint (flat config, typed rules) + Prettier.
+- **Package manager:** npm. Do not introduce another package manager.
+- **Runtime:** Node.js 20 or newer; Express 5.
+
+```sh
+npm run build         # build ESM, CJS, and declaration files
+npm run typecheck     # tsc --noEmit
+npm test              # builds via pretest, then runs Vitest
+npm run test:coverage # builds via pretest:coverage, runs Vitest with 100% thresholds
+npm run lint          # eslint .
+npm run format        # prettier --write .
+npm run format:check  # prettier --check .
+```
+
+## Architecture and public API
+
+Keep the core small and convention-driven. The public API is exported from `src/index.ts`:
+
+```ts
+createApp(rootDir: string, options?: CreateAppOptions): Promise<Express>;
+
+loadRoutes(dir: string): Promise<RouteModule[]>;
+loadMiddleware(dir: string): Promise<MiddlewareModule[]>;
+loadPlugins(dir: string): Promise<PluginRegistry>;
+
+class LoaderError extends Error {
+  readonly filePath: string | undefined;
+  readonly cause: unknown;
+}
+```
+
+```ts
+interface RouteModule {
+  path: string;
+  router: Router | Express;
+}
+
+interface MiddlewareModule {
+  before?: boolean;
+  after?: boolean;
+  middleware: RequestHandler;
+}
+
+interface CreateAppOptions {
+  routesDir?: string;
+  middlewareDir?: string;
+  pluginsDir?: string;
+}
+
+interface PluginRegistry {
+  [name: string]: unknown;
+}
+```
+
+Conventions and invariants:
+
+- **`routes/`** — modules export `{ path, router }`. `router` is an Express Router or
+  sub-app. The `handler` alias has been removed.
+- **`middleware/`** — modules export `{ before?, after?, middleware }`. At least one of
+  `before` or `after` must be `true`.
+- **`plugins/`** — modules default-export a value (normally a function) stored in
+  `app.locals.plugins` under a camelCased name derived from the file or folder name.
+  Empty names, collisions, and `undefined` exports are errors.
+- Missing convention folders are allowed and load nothing.
+- Convention entries are `.js`, `.cjs`, or `.mjs` files, or directories containing an
+  `index.js`, `index.cjs`, or `index.mjs`. Dotfiles and unsupported extensions are
+  ignored. TypeScript convention files are not executed at runtime.
+- Entries are sorted by filename in code-unit order so loading and mounting are
+  deterministic. Do not rely on raw filesystem order.
+- Loading is async and uses dynamic `import()` so both ESM and CJS convention modules work.
+- `createApp` only builds the app: it disables `x-powered-by` and mounts middleware
+  (`before`), routes, then middleware (`after`). It must not listen on a port, read TLS
+  files, log a banner, or read `package.json` arguments. No yargs/CLI auto-start.
+- Invalid input and convention modules fail fast with `LoaderError` (including `filePath`
+  and `cause`) or `TypeError` for invalid arguments. Never silently swallow load errors.
+- `Express.Locals` is globally augmented with `plugins: PluginRegistry`. Keep this
+  augmentation in `src/types.ts` and ensure it ships in the built declarations.
+
+## TypeScript rules
+
+- Keep strict compiler options from `tsconfig.json` enabled: `strict`,
+  `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`,
+  `noFallthroughCasesInSwitch`, and `noUnusedLocals`/`noUnusedParameters`.
+- Use `module: "NodeNext"`/`moduleResolution: "NodeNext"` with explicit `.js` extensions
+  on relative imports so the same source works for ESM and CJS output.
+- Use `import type` and `export type` for type-only imports/exports.
+- Prefer `unknown` over `any`; narrow before use. If `any` is unavoidable, isolate it and
+  comment why.
+- Model loaded modules with explicit interfaces and validate unknown module exports at
+  runtime rather than asserting types.
+- Use module augmentation for `Express.Locals` instead of ad-hoc casts.
+- Shared source must not rely on CommonJS-only globals (`__dirname`, `require`). Use
+  `node:path`, `node:url`, and `import.meta` where needed.
+- The dual build must keep the `exports` map in `package.json` pointing at matching
+  formats and declaration files. Do not ship a single `.d.ts` for both formats. Never
+  commit `dist/`.
+
+## Express and runtime practices
+
+- Use the installed Express 5 types in public signatures; avoid hand-rolled structural
+  copies of Express types.
+- Keep side effects (listening, binding ports, reading TLS files, logging) out of
+  loading and app-creation functions.
+- Follow Express 5 path/type semantics; do not reintroduce Express 4-only assumptions.
+- Validate user-supplied options (directory strings, etc.) at the boundary and throw
+  clear `TypeError`s.
+- Wrap module load failures with context about which file/directory failed and preserve
+  the original error as `cause`.
+
+## Testing
+
+- Use Vitest. Tests live in `test/` as `*.test.ts`; shared helpers live in
+  `test/helpers.ts`.
+- Most tests should build temporary fixture directories containing `routes/`,
+  `middleware/`, and `plugins/` and assert loading behavior; always clean up fixtures
+  even on failure (`withFixture`).
+- Cover: empty/missing folders, valid loading, deterministic ordering, duplicate/empty
+  camelCase names, invalid exports, plugin naming, extension and dotfile handling, ESM
+  and CJS convention modules, directory index entries, option validation, and built
+  ESM/CJS exports.
+- Do not open real network listeners in unit tests. Integration tests that need HTTP may
+  bind to port `0` on `127.0.0.1` and must close the server in a `finally` block.
+- Keep coverage at 100% statements, branches, functions, and lines. `vitest.config.ts`
+  enforces this and includes `src/**/*.ts`, excluding the type-only `src/types.ts`.
+- Use real temporary fixtures for normal loading and common filesystem failures (missing
+  paths, ENOTDIR, broken symlinks, symlink loops). Use isolated module mocks only for
+  defensive error-shape branches that are impractical to trigger with the real filesystem
+  (see `test/loader-fs-mocks.test.ts`).
+- Add a regression test for every bug fix.
+
+## Code style
+
+- Prettier is authoritative for formatting; ESLint for correctness. Do not reformat
+  unrelated files in the same change.
+- Use `const` by default, `let` when reassignment is needed; avoid `var`.
+- Prefer small, named functions and explicit return types on exported functions.
+- Use descriptive names; keep existing casing conventions (`Express`, `LoaderError`,
+  `createApp`, `loadRoutes`, `PluginRegistry`).
+- Keep comments explaining _why_, not _what_. Preserve useful JSDoc on public types and
+  exported functions.
+
+## Working agreements for agents
+
+- Keep changes scoped to the requested task. Do not redesign the public API without
+  calling it out and updating docs/tests together.
+- Every commit you create or amend must disclose AI assistance with an `Assisted-by:`
+  trailer identifying the agent, for example:
+  `Assisted-by: OpenCode (DeepSeek V4.1 Flash)`.
+- Before finishing, run typecheck, lint, format check, tests, and coverage; report
+  anything that could not be run.
+- Update `README.md` and this file whenever conventions, folders, or the public API
+  change.
+- Do not commit `dist/`, coverage output, or `node_modules/`.
