@@ -165,6 +165,9 @@ Conventions and invariants:
 
 - Keep changes scoped to the requested task. Do not redesign the public API without
   calling it out and updating docs/tests together.
+- Every commit you create or amend must disclose AI assistance with an `Assisted-by:`
+  trailer identifying the agent, for example:
+  `Assisted-by: OpenCode (DeepSeek V4.1 Flash)`.
 - Before finishing, run typecheck, lint, format check, tests, and coverage; report
   anything that could not be run.
 - Update `README.md` and this file whenever conventions, folders, or the public API
