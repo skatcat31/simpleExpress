@@ -11,7 +11,7 @@ hand, it scans a project directory for conventional folders (`routes/`, `middlew
 middleware and plugins their app needs.
 
 The project is written in TypeScript and ships as a dual ESM/CJS package with declarations
-for both entry points. The 2.0 API is intentionally small and has no side effects: it
+for both entry points. The public API is intentionally small and has no side effects: it
 loads conventions and returns an Express app; the caller starts the server.
 
 ## Tooling and commands
@@ -39,7 +39,10 @@ npm run format:check  # prettier --check .
 Keep the core small and convention-driven. The public API is exported from `src/index.ts`:
 
 ```ts
-createApp(rootDir: string, options?: CreateAppOptions): Promise<Express>;
+createApp<Plugins extends object = PluginRegistry>(
+  rootDir: string,
+  options?: CreateAppOptions,
+): Promise<SimpleExpressApp<Plugins>>;
 
 loadRoutes(dir: string): Promise<RouteModule[]>;
 loadMiddleware(dir: string): Promise<MiddlewareModule[]>;
@@ -72,6 +75,10 @@ interface CreateAppOptions {
 interface PluginRegistry {
   [name: string]: unknown;
 }
+
+type SimpleExpressApp<Plugins extends object = PluginRegistry> = Express & {
+  locals: Express.Locals & { plugins: Plugins };
+};
 ```
 
 Conventions and invariants:
@@ -95,8 +102,12 @@ Conventions and invariants:
   files, log a banner, or read `package.json` arguments. No yargs/CLI auto-start.
 - Invalid input and convention modules fail fast with `LoaderError` (including `filePath`
   and `cause`) or `TypeError` for invalid arguments. Never silently swallow load errors.
-- `Express.Locals` is globally augmented with `plugins: PluginRegistry`. Keep this
-  augmentation in `src/types.ts` and ensure it ships in the built declarations.
+- Per-app plugin types are supplied through the `createApp<Plugins>()` generic and
+  returned as `SimpleExpressApp<Plugins>`; each app or sub-app can use its own plugin
+  shape without module augmentation collisions.
+- `Express.Locals` is globally augmented with `plugins: PluginRegistry` for backwards
+  compatibility with single-app projects. Keep this augmentation in `src/types.ts` and
+  ensure it ships in the built declarations.
 
 ## TypeScript rules
 
@@ -110,7 +121,8 @@ Conventions and invariants:
   comment why.
 - Model loaded modules with explicit interfaces and validate unknown module exports at
   runtime rather than asserting types.
-- Use module augmentation for `Express.Locals` instead of ad-hoc casts.
+- Use module augmentation for `Express.Locals` instead of ad-hoc casts. Do not recommend
+  augmenting `PluginRegistry` for multi-app projects; use `createApp<Plugins>()` instead.
 - Shared source must not rely on CommonJS-only globals (`__dirname`, `require`). Use
   `node:path`, `node:url`, and `import.meta` where needed.
 - The dual build must keep the `exports` map in `package.json` pointing at matching

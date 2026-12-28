@@ -1,7 +1,7 @@
 import path from 'node:path';
-import express, { type Express } from 'express';
+import express from 'express';
 import { loadMiddleware, loadPlugins, loadRoutes } from './loader.js';
-import type { CreateAppOptions } from './types.js';
+import type { CreateAppOptions, PluginRegistry, SimpleExpressApp } from './types.js';
 
 function assertNonEmptyString(value: unknown, name: string): asserts value is string {
   if (typeof value !== 'string' || value.trim().length === 0) {
@@ -28,7 +28,10 @@ function resolveConventionDir(
  * Create an Express app by loading the routes, middleware, and plugins convention folders.
  * This function has no network or logging side effects.
  */
-export async function createApp(rootDir: string, options: CreateAppOptions = {}): Promise<Express> {
+export async function createApp<Plugins extends object = PluginRegistry>(
+  rootDir: string,
+  options: CreateAppOptions = {},
+): Promise<SimpleExpressApp<Plugins>> {
   assertNonEmptyString(rootDir, 'rootDir');
   if (typeof options !== 'object' || options === null || Array.isArray(options)) {
     throw new TypeError("Parameter 'options' must be an object.");
@@ -67,5 +70,6 @@ export async function createApp(rootDir: string, options: CreateAppOptions = {})
     }
   }
 
-  return app;
+  // Plugins are loaded dynamically, so the caller-supplied shape cannot be checked here.
+  return app as SimpleExpressApp<Plugins>;
 }

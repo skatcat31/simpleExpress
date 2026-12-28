@@ -227,8 +227,54 @@ import type {
 } from 'simpleexpress';
 ```
 
-`app.locals.plugins` is typed as `PluginRegistry`. Augment the interface to describe the
-plugins you add:
+`createApp` takes your plugin shape as a type argument and returns a `SimpleExpressApp`
+whose `app.locals.plugins` is typed for that app. Keep each app's plugin interface next to
+the app it describes — no module augmentation, and nothing for other apps to collide
+with:
+
+```ts
+import type { Pool } from 'pg';
+import { createApp } from 'simpleexpress';
+
+interface MainPlugins {
+  database: Pool;
+}
+
+const app = await createApp<MainPlugins>(import.meta.dirname);
+app.locals.plugins.database.query('select 1');
+```
+
+Sub-apps work the same way, so a nested app can have a completely different plugin set —
+even one that reuses a name like `database` with a different type:
+
+```ts
+import path from 'node:path';
+import type { AdminDatabase, AuditClient } from './admin/types.js';
+
+interface AdminPlugins {
+  database: AdminDatabase;
+  audit: AuditClient;
+}
+
+const admin = await createApp<AdminPlugins>(path.join(import.meta.dirname, 'admin'));
+admin.locals.plugins.audit.record('admin loaded');
+app.use('/admin', admin);
+```
+
+Express doesn't carry an app's plugin type into `req.app`, so narrow
+`req.app.locals.plugins` to the interface you passed to `createApp` when you need typed
+plugins inside a route or middleware module:
+
+```ts
+router.get('/', (req, res) => {
+  const { database } = req.app.locals.plugins as MainPlugins;
+  // ...
+});
+```
+
+Single-app projects can still augment `PluginRegistry` globally for compatibility, but
+avoid it once you have more than one app or sub-app — module augmentations merge across
+the whole project:
 
 ```ts
 import type { Pool } from 'pg';
@@ -243,7 +289,10 @@ declare module 'simpleexpress' {
 ## API reference
 
 ```ts
-createApp(rootDir: string, options?: CreateAppOptions): Promise<Express>;
+createApp<Plugins extends object = PluginRegistry>(
+  rootDir: string,
+  options?: CreateAppOptions,
+): Promise<SimpleExpressApp<Plugins>>;
 
 loadRoutes(dir: string): Promise<RouteModule[]>;
 loadMiddleware(dir: string): Promise<MiddlewareModule[]>;
@@ -276,6 +325,10 @@ interface CreateAppOptions {
 interface PluginRegistry {
   [name: string]: unknown;
 }
+
+type SimpleExpressApp<Plugins extends object = PluginRegistry> = Express & {
+  locals: Express.Locals & { plugins: Plugins };
+};
 ```
 
 ## Migrating from 1.x
