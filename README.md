@@ -1,14 +1,17 @@
 # simpleExpress
 
-A small, convention-based loader for Express 5 applications. Instead of wiring up every
-router, middleware function, and helper by hand, `simpleexpress` scans conventional
-folders for you.
+simpleExpress takes the boilerplate out of setting up an Express 5 app. Put your routers
+in `routes/`, your middleware in `middleware/`, and any helpers in `plugins/` — then call
+`createApp()` and it wires them together for you.
 
-- Written in TypeScript with strict types.
-- Ships as a dual ESM and CommonJS package with declarations for both.
+You get a plain Express app back, so you decide how and when to listen. There's no hidden
+startup, no config file, and no surprises.
+
+- Written in TypeScript, with strict types.
+- Works from both ESM and CommonJS, with declarations for each.
 - Has no server-startup side effects: `createApp` returns an Express app, and you decide
   how and when to listen.
-- Requires Node.js 20 or newer.
+- Needs Node.js 20 or newer.
 
 ## Install
 
@@ -16,7 +19,7 @@ folders for you.
 npm install simpleexpress
 ```
 
-`express` 5 is included as a dependency.
+`express` 5 comes along as a dependency.
 
 ## Quick start
 
@@ -50,22 +53,16 @@ my-app/
   plugins/       # optional
 ```
 
-Missing convention folders are allowed and simply load nothing.
+Missing folders are fine — they simply load nothing.
 
-## Conventions
+## A small guided tour
 
-Convention folders are scanned non-recursively and sorted by entry filename using code
-unit order, so loading and mounting order is deterministic. Use numeric prefixes such as
-`10-auth.js` and `20-logging.js` to control order. Dotfiles and files with extensions other
-than `.js`, `.cjs`, and `.mjs` are ignored.
+Let's build up a tiny app one piece at a time.
 
-Every convention module must have a default export (ESM) or `module.exports` (CommonJS).
-A directory entry must contain an `index.js`, `index.cjs`, or `index.mjs` file.
+### Add a route
 
-### Routes
-
-A route module exports an object with a mount `path` and an Express Router or sub-app as
-`router`:
+Drop a file in `routes/` and export the path to mount it at, plus an Express Router (or a
+sub-app) to mount:
 
 ```js
 // routes/api.js
@@ -80,10 +77,12 @@ export default {
 };
 ```
 
-### Middleware
+With that in place, `GET /api` responds with `hello`.
 
-A middleware module exports a `middleware` function and marks whether it runs `before`
-routes, `after` routes, or both. At least one of `before` or `after` must be `true`.
+### Add some middleware
+
+A middleware file exports a `middleware` function and says whether it runs `before`
+routes, `after` routes, or both. At least one of `before` or `after` has to be `true`.
 
 ```js
 // middleware/10-log.js
@@ -97,27 +96,56 @@ export default {
 };
 ```
 
-### Plugins
+Now every request gets logged on the way in and on the way out.
 
-A plugin module's default export is stored under a camelCased key derived from the file or
-folder name in `app.locals.plugins`:
+### Add a plugin
+
+A plugin's export is stored under a camelCased key in `app.locals.plugins`, named after
+the file or folder. That makes plugins a natural home for a shared database pool or API
+client:
 
 ```js
-// plugins/greeter.js
-export default (name) => `hello ${name}`;
+// plugins/database.js
+import { Pool } from 'pg';
+
+export default new Pool({ connectionString: process.env.DATABASE_URL });
 ```
 
 ```js
-app.locals.plugins.greeter('Ada');
+const users = await app.locals.plugins.database.query('select * from users');
 ```
 
-Plugin names that camelCase to an empty string are rejected, as are collisions such as
-`my-plugin.js` and `my_plugin.js`. Each plugin module must export a value other than
-`undefined`.
+Plugins can be values or functions — anything except `undefined` — and they're loaded
+once when the app starts, so every route shares the same instance.
+
+## Good to know
+
+Here are the details that keep everything predictable.
+
+simpleExpress reads the top level of each convention folder (it leaves subfolders alone)
+and loads files in filename order, so loading and mounting happen the same way on every
+machine. When order matters, number your files — `10-auth.js`, `20-logging.js`. Dotfiles
+and files with extensions other than `.js`, `.cjs`, and `.mjs` are skipped.
+
+Every convention module uses a default export (ESM) or `module.exports` (CommonJS). A
+directory entry needs an `index.js`, `index.cjs`, or `index.mjs` inside it.
+
+For routes, the module's `path` is where the router is mounted, and `router` is an
+Express Router or sub-app.
+
+For plugins, two things are worth knowing up front:
+
+- A plugin name that camelCases to an empty string isn't allowed.
+- Two plugins that end up with the same name — such as `my-plugin.js` and `my_plugin.js` —
+  are an error rather than a silent overwrite.
+- Each plugin must export something other than `undefined`.
+
+When any of these go wrong, you'll get a `LoaderError` pointing at the file that caused
+it (see [When something goes wrong](#when-something-goes-wrong)).
 
 ## Options
 
-`createApp(rootDir, options?)` takes the project root and an optional object with folder
+`createApp(rootDir, options?)` takes your project root and an optional object for folder
 overrides:
 
 ```js
@@ -132,10 +160,10 @@ const app = await createApp(import.meta.dirname, {
 - `middlewareDir` defaults to `middleware`.
 - `pluginsDir` defaults to `plugins`.
 - Relative paths are resolved against `rootDir`; absolute paths are used as-is.
-- Empty or whitespace-only folder options throw a `TypeError`.
+- An empty or whitespace-only folder option throws a `TypeError`.
 
-`createApp` disables the `x-powered-by` header and does not listen on a port, read TLS
-files, or log anything.
+`createApp` disables the `x-powered-by` header, and it won't listen on a port, read TLS
+files, or log anything. That's all left to you.
 
 ## Starting the server
 
@@ -164,13 +192,14 @@ const server = https.createServer(
 server.listen(3000);
 ```
 
-Because `createApp` returns a plain Express app, you can also mount it on an existing
-HTTP server or use it with WebSockets and other advanced HTTP setups.
+Because `createApp` hands back a plain Express app, you can also mount it on an existing
+HTTP server or pair it with WebSockets and other advanced HTTP setups.
 
-## Errors
+## When something goes wrong
 
-Loader failures throw a `LoaderError` with a clear message and the offending `filePath`.
-Errors thrown while evaluating a convention module are preserved as `cause`.
+Loader failures throw a `LoaderError` with a clear message and the `filePath` that caused
+it. If a convention module threw while being evaluated, that original error is kept as
+`cause`, so you don't lose the stack trace.
 
 ```js
 import { LoaderError, createApp } from 'simpleexpress';
@@ -198,13 +227,15 @@ import type {
 } from 'simpleexpress';
 ```
 
-`app.locals.plugins` is typed as `PluginRegistry`. Augment the interface to describe your
-own plugins:
+`app.locals.plugins` is typed as `PluginRegistry`. Augment the interface to describe the
+plugins you add:
 
 ```ts
+import type { Pool } from 'pg';
+
 declare module 'simpleexpress' {
   interface PluginRegistry {
-    greeter: (name: string) => string;
+    database: Pool;
   }
 }
 ```
@@ -284,4 +315,4 @@ type-only `src/types.ts`).
 
 ## License
 
-ISC
+ISC. Issues and pull requests are welcome.
