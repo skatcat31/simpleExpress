@@ -25,11 +25,23 @@ export interface MiddlewareModule {
 
 /**
  * Helpers loaded from the `plugins/` convention folder.
- * Augment this interface to add types for your own plugins.
+ *
+ * Prefer passing an app-specific plugin shape to `createApp<Plugins>()` instead of
+ * augmenting this interface; module augmentations merge globally and collide when a
+ * project has multiple apps or sub-apps with different plugins.
  */
 export interface PluginRegistry {
   [name: string]: unknown;
 }
+
+/**
+ * An Express app whose `locals.plugins` is typed with the plugin shape passed to
+ * `createApp<Plugins>()`. Each app gets its own type, so nested apps can have
+ * different plugin sets.
+ */
+export type SimpleExpressApp<Plugins extends object = PluginRegistry> = Express & {
+  locals: Express.Locals & { plugins: Plugins };
+};
 
 export interface CreateAppOptions {
   /** Routes directory, relative to `rootDir` unless absolute. Defaults to `'routes'`. */

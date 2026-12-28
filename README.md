@@ -1,27 +1,17 @@
 # simpleExpress
 
-simpleExpress takes the boilerplate out of setting up an Express 5 app. Put your routers
-in `routes/`, your middleware in `middleware/`, and any helpers in `plugins/` — then call
-`createApp()` and it wires them together for you.
+simpleExpress loads an Express 5 app from a few convention folders. Put routers in
+`routes/`, middleware in `middleware/`, and shared helpers in `plugins/`, and it wires them
+together. You get a plain Express app back and decide how to listen.
 
-You get a plain Express app back, so you decide how and when to listen. There's no hidden
-startup, no config file, and no surprises.
+Written in TypeScript for ESM and CommonJS, with declarations for both. Requires Node.js
+20 or newer; `express` 5 is included as a dependency.
 
-- Written in TypeScript, with strict types.
-- Works from both ESM and CommonJS, with declarations for each.
-- Has no server-startup side effects: `createApp` returns an Express app, and you decide
-  how and when to listen.
-- Needs Node.js 20 or newer.
-
-## Install
+## Quick start
 
 ```sh
 npm install simpleexpress
 ```
-
-`express` 5 comes along as a dependency.
-
-## Quick start
 
 ```js
 import { createApp } from 'simpleexpress';
@@ -33,15 +23,7 @@ app.listen(3000, () => {
 });
 ```
 
-CommonJS projects work the same way:
-
-```js
-const { createApp } = require('simpleexpress');
-
-createApp(__dirname).then((app) => {
-  app.listen(3000);
-});
-```
+For CommonJS, use `const { createApp } = require('simpleexpress')` and pass `__dirname`.
 
 Your project only needs convention folders:
 
@@ -53,16 +35,19 @@ my-app/
   plugins/       # optional
 ```
 
-Missing folders are fine — they simply load nothing.
+Missing folders simply load nothing.
 
-## A small guided tour
+## Conventions
 
-Let's build up a tiny app one piece at a time.
+Convention folders are scanned at the top level and sorted by filename, so loading and
+mounting happen in the same order on every machine. Number files to control order
+(`10-auth.js`, `20-logging.js`). Dotfiles and extensions other than `.js`, `.cjs`, and
+`.mjs` are ignored, and directory entries need an `index.js`, `index.cjs`, or `index.mjs`.
+Every module uses a default export (ESM) or `module.exports` (CommonJS).
 
-### Add a route
+### Routes
 
-Drop a file in `routes/` and export the path to mount it at, plus an Express Router (or a
-sub-app) to mount:
+Export a mount `path` and an Express Router or sub-app as `router`:
 
 ```js
 // routes/api.js
@@ -77,12 +62,9 @@ export default {
 };
 ```
 
-With that in place, `GET /api` responds with `hello`.
+### Middleware
 
-### Add some middleware
-
-A middleware file exports a `middleware` function and says whether it runs `before`
-routes, `after` routes, or both. At least one of `before` or `after` has to be `true`.
+Export a `middleware` function with `before`, `after`, or both set to `true`:
 
 ```js
 // middleware/10-log.js
@@ -96,13 +78,10 @@ export default {
 };
 ```
 
-Now every request gets logged on the way in and on the way out.
+### Plugins
 
-### Add a plugin
-
-A plugin's export is stored under a camelCased key in `app.locals.plugins`, named after
-the file or folder. That makes plugins a natural home for a shared database pool or API
-client:
+A plugin is stored under a camelCased key in `app.locals.plugins`, named after the file or
+folder:
 
 ```js
 // plugins/database.js
@@ -115,66 +94,27 @@ export default new Pool({ connectionString: process.env.DATABASE_URL });
 const users = await app.locals.plugins.database.query('select * from users');
 ```
 
-Plugins can be values or functions — anything except `undefined` — and they're loaded
-once when the app starts, so every route shares the same instance.
-
-## Good to know
-
-Here are the details that keep everything predictable.
-
-simpleExpress reads the top level of each convention folder (it leaves subfolders alone)
-and loads files in filename order, so loading and mounting happen the same way on every
-machine. When order matters, number your files — `10-auth.js`, `20-logging.js`. Dotfiles
-and files with extensions other than `.js`, `.cjs`, and `.mjs` are skipped.
-
-Every convention module uses a default export (ESM) or `module.exports` (CommonJS). A
-directory entry needs an `index.js`, `index.cjs`, or `index.mjs` inside it.
-
-For routes, the module's `path` is where the router is mounted, and `router` is an
-Express Router or sub-app.
-
-For plugins, two things are worth knowing up front:
-
-- A plugin name that camelCases to an empty string isn't allowed.
-- Two plugins that end up with the same name — such as `my-plugin.js` and `my_plugin.js` —
-  are an error rather than a silent overwrite.
-- Each plugin must export something other than `undefined`.
-
-When any of these go wrong, you'll get a `LoaderError` pointing at the file that caused
-it (see [When something goes wrong](#when-something-goes-wrong)).
+Plugins can be values or functions (anything except `undefined`) and load once at
+startup. Empty names, collisions like `my-plugin.js` and `my_plugin.js`, and invalid
+exports throw `LoaderError`.
 
 ## Options
 
-`createApp(rootDir, options?)` takes your project root and an optional object for folder
-overrides:
+`createApp(rootDir, options?)` takes your project root and optional folder overrides:
 
 ```js
-const app = await createApp(import.meta.dirname, {
-  routesDir: 'custom/routes',
-  middlewareDir: 'custom/middleware',
-  pluginsDir: 'custom/plugins',
-});
+const app = await createApp(import.meta.dirname, { routesDir: 'custom/routes' });
 ```
 
-- `routesDir` defaults to `routes`.
-- `middlewareDir` defaults to `middleware`.
-- `pluginsDir` defaults to `plugins`.
-- Relative paths are resolved against `rootDir`; absolute paths are used as-is.
-- An empty or whitespace-only folder option throws a `TypeError`.
+- `routesDir`, `middlewareDir`, and `pluginsDir` default to their names.
+- Relative paths resolve against `rootDir`; absolute paths are used as-is.
+- Empty or whitespace-only folder options throw a `TypeError`.
 
-`createApp` disables the `x-powered-by` header, and it won't listen on a port, read TLS
-files, or log anything. That's all left to you.
+`createApp` disables `x-powered-by` and does not listen, read TLS files, or log.
 
-## Starting the server
+## Serving
 
-### HTTP
-
-```js
-const app = await createApp(import.meta.dirname);
-const server = app.listen(process.env.PORT ?? 3000);
-```
-
-### HTTPS
+For HTTP, call `app.listen()`. For HTTPS, pass the app to `https.createServer()`:
 
 ```js
 import fs from 'node:fs';
@@ -183,23 +123,18 @@ import { createApp } from 'simpleexpress';
 
 const app = await createApp(import.meta.dirname);
 const server = https.createServer(
-  {
-    key: fs.readFileSync('path/to/key.pem'),
-    cert: fs.readFileSync('path/to/cert.pem'),
-  },
+  { key: fs.readFileSync('key.pem'), cert: fs.readFileSync('cert.pem') },
   app,
 );
 server.listen(3000);
 ```
 
-Because `createApp` hands back a plain Express app, you can also mount it on an existing
-HTTP server or pair it with WebSockets and other advanced HTTP setups.
+The returned app also mounts on existing HTTP servers or with WebSockets.
 
-## When something goes wrong
+## Errors
 
-Loader failures throw a `LoaderError` with a clear message and the `filePath` that caused
-it. If a convention module threw while being evaluated, that original error is kept as
-`cause`, so you don't lose the stack trace.
+Loader failures throw a `LoaderError` with a message, the offending `filePath`, and any
+original error as `cause`:
 
 ```js
 import { LoaderError, createApp } from 'simpleexpress';
@@ -207,44 +142,49 @@ import { LoaderError, createApp } from 'simpleexpress';
 try {
   const app = await createApp(import.meta.dirname);
 } catch (error) {
-  if (error instanceof LoaderError) {
-    console.error(error.message, error.filePath);
-  }
+  if (error instanceof LoaderError) console.error(error.message, error.filePath);
   throw error;
 }
 ```
 
 ## TypeScript
 
-All public types are exported:
+Pass a plugin shape to `createApp<Plugins>()` to type `app.locals.plugins` for that app.
+Each app and sub-app gets its own interface, with no module augmentation to collide:
 
 ```ts
-import type {
-  CreateAppOptions,
-  MiddlewareModule,
-  PluginRegistry,
-  RouteModule,
-} from 'simpleexpress';
-```
-
-`app.locals.plugins` is typed as `PluginRegistry`. Augment the interface to describe the
-plugins you add:
-
-```ts
+import path from 'node:path';
 import type { Pool } from 'pg';
+import { createApp } from 'simpleexpress';
+import type { AdminDatabase, AuditClient } from './admin/types.js';
 
-declare module 'simpleexpress' {
-  interface PluginRegistry {
-    database: Pool;
-  }
+interface MainPlugins {
+  database: Pool;
 }
+interface AdminPlugins {
+  database: AdminDatabase;
+  audit: AuditClient;
+}
+
+const app = await createApp<MainPlugins>(import.meta.dirname);
+app.locals.plugins.database.query('select 1');
+
+const admin = await createApp<AdminPlugins>(path.join(import.meta.dirname, 'admin'));
+app.use('/admin', admin);
 ```
+
+`SimpleExpressApp<Plugins>` is exported for annotating helpers. Express doesn't carry an
+app's plugin type into `req.app`, so narrow `req.app.locals.plugins as MainPlugins` inside
+route or middleware handlers. Single-app projects can still augment `PluginRegistry`
+globally, but avoid it with multiple apps since augmentations merge project-wide.
 
 ## API reference
 
 ```ts
-createApp(rootDir: string, options?: CreateAppOptions): Promise<Express>;
-
+createApp<Plugins extends object = PluginRegistry>(
+  rootDir: string,
+  options?: CreateAppOptions,
+): Promise<SimpleExpressApp<Plugins>>;
 loadRoutes(dir: string): Promise<RouteModule[]>;
 loadMiddleware(dir: string): Promise<MiddlewareModule[]>;
 loadPlugins(dir: string): Promise<PluginRegistry>;
@@ -253,65 +193,51 @@ class LoaderError extends Error {
   readonly filePath: string | undefined;
   readonly cause: unknown;
 }
-```
-
-```ts
 interface RouteModule {
   path: string;
   router: Router | Express;
 }
-
 interface MiddlewareModule {
   before?: boolean;
   after?: boolean;
   middleware: RequestHandler;
 }
-
 interface CreateAppOptions {
   routesDir?: string;
   middlewareDir?: string;
   pluginsDir?: string;
 }
-
 interface PluginRegistry {
   [name: string]: unknown;
 }
+type SimpleExpressApp<Plugins extends object = PluginRegistry> = Express & {
+  locals: Express.Locals & { plugins: Plugins };
+};
 ```
 
 ## Migrating from 1.x
 
 Version 2.0 is a breaking release:
 
-- Use named exports: `import { createApp } from 'simpleexpress'`. The old
-  `require('simpleexpress')(__dirname, noStart)` default-call API is gone.
-- `createApp` is async and only builds the app. It no longer starts a server
-  automatically, reads `package.json` configuration through yargs, or logs a startup
-  banner. Call `app.listen()` or `https.createServer()` yourself.
-- Express 5 and Node.js 20+ are required.
-- Route modules use `router`; the `handler` alias was removed.
-- Middleware modules must explicitly set `before` and/or `after` to `true`.
-- Invalid exports now throw `LoaderError` instead of being silently ignored or failing
-  with a generic error.
-- Entries load in sorted filename order instead of filesystem order. Directory entries
-  need an explicit index file.
-- Convention modules may be `.js`, `.cjs`, or `.mjs`; TypeScript source files are not
-  executed directly.
+- Named exports only; the old `require('simpleexpress')(__dirname, noStart)` API is gone.
+- `createApp` is async and only builds the app: no auto-server, yargs config, or banner.
+  Express 5 and Node.js 20+ are required.
+- Route modules use `router` (no `handler`); middleware must set `before`/`after` true.
+- Invalid exports throw `LoaderError`.
+- Entries sort by filename and need explicit index files; only `.js`, `.cjs`, `.mjs`
+  modules execute.
 
 ## Development
 
 ```sh
 npm install
-npm run typecheck
+npm run typecheck && npm run lint && npm run format
+npm test              # builds, then runs Vitest
+npm run test:coverage # builds, runs Vitest with 100% coverage enforced on src/
 npm run build
-npm test              # builds the package, then runs Vitest
-npm run test:coverage # builds, runs Vitest with V8 coverage, enforces 100% on src/
-npm run lint
-npm run format
 ```
 
-Coverage reports are written to `coverage/` in text, LCOV, and HTML formats. The build
-enforces 100% statement, branch, function, and line coverage across `src/` (excluding the
-type-only `src/types.ts`).
+Coverage reports are written to `coverage/` in text, LCOV, and HTML formats.
 
 ## License
 
