@@ -101,19 +101,22 @@ Now every request gets logged on the way in and on the way out.
 ### Add a plugin
 
 A plugin's export is stored under a camelCased key in `app.locals.plugins`, named after
-the file or folder:
+the file or folder. That makes plugins a natural home for a shared database pool or API
+client:
 
 ```js
-// plugins/greeter.js
-export default (name) => `hello ${name}`;
+// plugins/database.js
+import { Pool } from 'pg';
+
+export default new Pool({ connectionString: process.env.DATABASE_URL });
 ```
 
 ```js
-app.locals.plugins.greeter('Ada');
+const users = await app.locals.plugins.database.query('select * from users');
 ```
 
-Plugins can be values or functions — anything except `undefined` — and they're handy for
-sharing little helpers without importing them everywhere.
+Plugins can be values or functions — anything except `undefined` — and they're loaded
+once when the app starts, so every route shares the same instance.
 
 ## Good to know
 
@@ -228,9 +231,11 @@ import type {
 plugins you add:
 
 ```ts
+import type { Pool } from 'pg';
+
 declare module 'simpleexpress' {
   interface PluginRegistry {
-    greeter: (name: string) => string;
+    database: Pool;
   }
 }
 ```
