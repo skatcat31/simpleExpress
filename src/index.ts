@@ -7,4 +7,5 @@ export type {
   PluginRegistry,
   RouteModule,
   SimpleExpressApp,
+  SimpleExpressRouter,
 } from './types.js';

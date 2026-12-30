@@ -148,6 +148,65 @@ describe('loadRoutes', () => {
     });
   });
 
+  it('awaits a router exported as a promise', async () => {
+    await withFixture(
+      {
+        'routes/p.cjs': `module.exports = { path: '/p', router: Promise.resolve(() => {}) };`,
+        'routes/q.mjs': `export default { path: '/q', router: Promise.resolve(() => {}) };`,
+      },
+      async (root) => {
+        const routes = await loadRoutes(path.join(root, 'routes'));
+        expect(routes.map((route) => route.path)).toEqual(['/p', '/q']);
+        for (const route of routes) {
+          expect(typeof route.router).toBe('function');
+        }
+      },
+    );
+  });
+
+  it('rejects a router promise that resolves to a non-function', async () => {
+    await withFixture(
+      { 'routes/bad.cjs': `module.exports = { path: '/x', router: Promise.resolve(42) };` },
+      async (root) => {
+        const routesDir = path.join(root, 'routes');
+        await expect(loadRoutes(routesDir)).rejects.toThrow(
+          'promise must resolve to an Express Router or app',
+        );
+        await expect(loadRoutes(routesDir)).rejects.toMatchObject({
+          filePath: path.join(routesDir, 'bad.cjs'),
+        });
+      },
+    );
+  });
+
+  it('rejects a router that is neither a function nor a promise', async () => {
+    for (const routerValue of ['42', 'null', '{}', '{ then: 42 }']) {
+      await withFixture(
+        { 'routes/bad.cjs': `module.exports = { path: '/x', router: ${routerValue} };` },
+        async (root) => {
+          await expect(loadRoutes(path.join(root, 'routes'))).rejects.toThrow("'router' function");
+        },
+      );
+    }
+  });
+
+  it('awaits top-level await in ESM modules before validating the export', async () => {
+    await withFixture(
+      {
+        'routes/tla.mjs': `
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          export default { path: '/tla', router: () => {} };
+        `,
+      },
+      async (root) => {
+        const routes = await loadRoutes(path.join(root, 'routes'));
+        expect(routes).toHaveLength(1);
+        expect(routes[0]?.path).toBe('/tla');
+        expect(typeof routes[0]?.router).toBe('function');
+      },
+    );
+  });
+
   it('wraps module evaluation errors in LoaderError', async () => {
     await withFixture({ 'routes/broken.cjs': `throw new Error('boom');` }, async (root) => {
       const routesDir = path.join(root, 'routes');
