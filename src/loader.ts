@@ -2,7 +2,7 @@ import type { Stats } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { RequestHandler } from 'express';
+import type { Express, RequestHandler, Router } from 'express';
 import { LoaderError } from './errors.js';
 import type { MiddlewareModule, PluginRegistry, RouteModule } from './types.js';
 
@@ -13,6 +13,12 @@ interface ConventionEntry {
   /** Filename without extension, or directory name. */
   baseName: string;
   filePath: string;
+}
+
+/** A validated route module before promise routers are awaited. */
+interface PendingRouteModule {
+  path: string;
+  router: Router | Express | PromiseLike<Router | Express>;
 }
 
 function assertNonEmptyString(value: unknown, name: string): asserts value is string {
@@ -148,7 +154,15 @@ async function loadDefaultExport(filePath: string): Promise<unknown> {
   return moduleNamespace.default;
 }
 
-function validateRouteModule(value: unknown, filePath: string): RouteModule {
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as PromiseLike<unknown>).then === 'function'
+  );
+}
+
+function validateRouteModule(value: unknown, filePath: string): PendingRouteModule {
   if (!isRecord(value)) {
     throw new LoaderError(`Route module must export an object: ${filePath}`, { filePath });
   }
@@ -159,16 +173,16 @@ function validateRouteModule(value: unknown, filePath: string): RouteModule {
       filePath,
     });
   }
-  if (typeof router !== 'function') {
+  if (typeof router !== 'function' && !isThenable(router)) {
     throw new LoaderError(
-      `Route module must export a 'router' function (Express Router or app): ${filePath}`,
+      `Route module must export a 'router' function or a promise of one (Express Router or app): ${filePath}`,
       { filePath },
     );
   }
 
   return {
     path: routePath,
-    router: router as unknown as RouteModule['router'],
+    router: router as PendingRouteModule['router'],
   };
 }
 
@@ -215,6 +229,7 @@ function validateMiddlewareModule(value: unknown, filePath: string): MiddlewareM
 /**
  * Load route modules from a convention directory.
  * Entries are sorted by filename so mounting order is deterministic.
+ * A module whose `router` is a promise is awaited, so returned routers are concrete.
  */
 export async function loadRoutes(dir: string): Promise<RouteModule[]> {
   const entries = await enumerateEntries(dir);
@@ -222,7 +237,17 @@ export async function loadRoutes(dir: string): Promise<RouteModule[]> {
 
   for (const entry of entries) {
     const value = await loadDefaultExport(entry.filePath);
-    routes.push(validateRouteModule(value, entry.filePath));
+    const route = validateRouteModule(value, entry.filePath);
+    const router = await route.router;
+
+    if (typeof router !== 'function') {
+      throw new LoaderError(
+        `Route module 'router' promise must resolve to an Express Router or app: ${entry.filePath}`,
+        { filePath: entry.filePath },
+      );
+    }
+
+    routes.push({ path: route.path, router });
   }
 
   return routes;

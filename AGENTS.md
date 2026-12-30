@@ -44,6 +44,18 @@ createApp<Plugins extends object = PluginRegistry>(
   options?: CreateAppOptions,
 ): Promise<SimpleExpressApp<Plugins>>;
 
+createApp<Plugins extends object = PluginRegistry>(
+  app: Express | Promise<Express>,
+  rootDir: string,
+  options?: CreateAppOptions,
+): Promise<SimpleExpressApp<Plugins>>;
+
+createApp<Plugins extends object = PluginRegistry>(
+  router: Router | Promise<Router>,
+  rootDir: string,
+  options?: CreateAppOptions,
+): Promise<SimpleExpressRouter<Plugins>>;
+
 loadRoutes(dir: string): Promise<RouteModule[]>;
 loadMiddleware(dir: string): Promise<MiddlewareModule[]>;
 loadPlugins(dir: string): Promise<PluginRegistry>;
@@ -79,12 +91,18 @@ interface PluginRegistry {
 type SimpleExpressApp<Plugins extends object = PluginRegistry> = Express & {
   locals: Express.Locals & { plugins: Plugins };
 };
+
+interface SimpleExpressRouter<Plugins extends object = PluginRegistry> extends Router {
+  /** Phantom marker for the host app's plugin shape. Never present at runtime. */
+  readonly [simpleExpressPlugins]?: Plugins;
+}
 ```
 
 Conventions and invariants:
 
 - **`routes/`** — modules export `{ path, router }`. `router` is an Express Router or
-  sub-app. The `handler` alias has been removed.
+  sub-app, or a promise resolving to one (the loader awaits it; the `RouteModule` type
+  stays concrete). The `handler` alias has been removed.
 - **`middleware/`** — modules export `{ before?, after?, middleware }`. At least one of
   `before` or `after` must be `true`.
 - **`plugins/`** — modules default-export a value (normally a function) stored in
@@ -96,15 +114,29 @@ Conventions and invariants:
   ignored. TypeScript convention files are not executed at runtime.
 - Entries are sorted by filename in code-unit order so loading and mounting are
   deterministic. Do not rely on raw filesystem order.
-- Loading is async and uses dynamic `import()` so both ESM and CJS convention modules work.
+- Loading is async and uses dynamic `import()` so both ESM and CJS convention modules
+  work. ESM modules may use top-level await; the loader waits for it.
 - `createApp` only builds the app: it disables `x-powered-by` and mounts middleware
   (`before`), routes, then middleware (`after`). It must not listen on a port, read TLS
   files, log a banner, or read `package.json` arguments. No yargs/CLI auto-start.
+- **Target mode** — `createApp(target, rootDir, options?)` mounts conventions onto an
+  existing app, Router, or a promise of either, and resolves to the same instance. App
+  targets get full semantics (plugins, `x-powered-by`); Router targets load routes and
+  middleware only and ignore `pluginsDir` and any stray `plugins/` folder. Detection is
+  by runtime markers on the resolved value (`locals`/`set` → app, `use` without them →
+  router); anything else throws `TypeError`. Keep the app overload before the router
+  overload: `Express` is assignable to `Router`, the reverse is not.
+- Promise targets and promise routers make chaining possible without `async`/`await`
+  (CommonJS). Callers must chain the final step (`listen`, an outer mount) onto the
+  promise the last `createApp` call returns; dropping an intermediate promise races
+  request handling against convention loading. Documented in the README; no cycle
+  detection for self-referencing domain folders.
 - Invalid input and convention modules fail fast with `LoaderError` (including `filePath`
   and `cause`) or `TypeError` for invalid arguments. Never silently swallow load errors.
 - Per-app plugin types are supplied through the `createApp<Plugins>()` generic and
-  returned as `SimpleExpressApp<Plugins>`; each app or sub-app can use its own plugin
-  shape without module augmentation collisions.
+  returned as `SimpleExpressApp<Plugins>` (string and app targets) or
+  `SimpleExpressRouter<Plugins>` (router targets, a compile-time-only brand); each app or
+  sub-app can use its own plugin shape without module augmentation collisions.
 - `Express.Locals` is globally augmented with `plugins: PluginRegistry` for backwards
   compatibility with single-app projects. Keep this augmentation in `src/types.ts` and
   ensure it ships in the built declarations.
@@ -150,7 +182,9 @@ Conventions and invariants:
   even on failure (`withFixture`).
 - Cover: empty/missing folders, valid loading, deterministic ordering, duplicate/empty
   camelCase names, invalid exports, plugin naming, extension and dotfile handling, ESM
-  and CJS convention modules, directory index entries, option validation, and built
+  and CJS convention modules, top-level await, promise-router route modules, directory
+  index entries, option validation, all three `createApp` forms (string, app target,
+  router target — each also as a promise), target detection `TypeError`s, and built
   ESM/CJS exports.
 - Do not open real network listeners in unit tests. Integration tests that need HTTP may
   bind to port `0` on `127.0.0.1` and must close the server in a `finally` block.
@@ -177,11 +211,34 @@ Conventions and invariants:
 
 - Keep changes scoped to the requested task. Do not redesign the public API without
   calling it out and updating docs/tests together.
-- Every commit you create or amend must disclose AI assistance with an `Assisted-by:`
-  trailer identifying the agent, for example:
-  `Assisted-by: OpenCode (DeepSeek V4.1 Flash)`.
+- Every commit you create or amend must disclose AI assistance with a `Co-Authored-By`
+  trailer — see "Commit attribution (AI coders)" below.
 - Before finishing, run typecheck, lint, format check, tests, and coverage; report
   anything that could not be run.
 - Update `README.md` and this file whenever conventions, folders, or the public API
   change.
 - Do not commit `dist/`, coverage output, or `node_modules/`.
+
+## Commit attribution (AI coders)
+
+AI-assisted commits must be attributed in the message with a `Co-Authored-By` trailer
+identifying the tool that did the work. The trailer's email must be one valid for that
+tool's own convention — never borrowed from another tool:
+
+- OpenCode: `Co-Authored-By: OpenCode (<model>, <provider>) <noreply@opencode.ai>`
+- Claude Code: `Co-Authored-By: Claude <noreply@anthropic.com>`
+- GitHub Copilot: `Co-Authored-By: Copilot <175728472+Copilot@users.noreply.github.com>`
+- Other harnesses/agents: use their documented trailer convention; if you can't find
+  one, ask rather than guess.
+
+Keep the model/provider detail where the tool's convention supports it so attribution
+stays precise.
+
+- Do not claim human authorship for AI-generated work, and do not invent
+  `Co-Authored-By` trailers for work an AI did not do.
+
+Signing is optional: the owner's global git config SSH-signs commits
+(`commit.gpgsign=true`) and GitHub shows them Verified, but an unsigned commit is not
+broken and signing must never block or complicate one. Never disable or override the
+global signing config. Bot-generated commits (Dependabot, CI) are exempt — their bot
+identity is the attribution.

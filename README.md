@@ -62,6 +62,10 @@ export default {
 };
 ```
 
+`router` may also be exported as a promise resolving to a Router or app; the loader awaits
+it, so both module styles work everywhere. See
+[Nesting routes by domain](#nesting-routes-by-domain).
+
 ### Middleware
 
 Export a `middleware` function with `before`, `after`, or both set to `true`:
@@ -109,6 +113,8 @@ const app = await createApp(import.meta.dirname, { routesDir: 'custom/routes' })
 - `routesDir`, `middlewareDir`, and `pluginsDir` default to their names.
 - Relative paths resolve against `rootDir`; absolute paths are used as-is.
 - Empty or whitespace-only folder options throw a `TypeError`.
+- The same options apply to the target forms of `createApp`; `pluginsDir` is ignored when
+  the target is a Router.
 
 `createApp` disables `x-powered-by` and does not listen, read TLS files, or log.
 
@@ -130,6 +136,89 @@ server.listen(3000);
 ```
 
 The returned app also mounts on existing HTTP servers or with WebSockets.
+
+## Nesting routes by domain
+
+A folder can mirror the app root: give it its own `routes/` and `middleware/` subfolders,
+then pass it to `createApp` together with an existing **Router** (or app) to mount the
+conventions onto that target:
+
+```text
+my-app/
+  server.js
+  routes/
+  plugins/
+  domains/
+    users/
+      routes/
+      middleware/
+```
+
+```js
+import { Router } from 'express';
+import { createApp } from 'simpleexpress';
+
+const users = await createApp(Router(), `${import.meta.dirname}/domains/users`);
+app.use('/users', users);
+```
+
+The returned router is the same instance you passed in, now populated with that folder's
+routes and middleware. Router mode never loads plugins — those always come from the host
+app, and handlers inside a domain folder reach them through `req.app.locals.plugins`. A
+stray `plugins/` folder inside a domain folder is ignored.
+
+Passing an existing **app** instead mounts the full `createApp` semantics — plugins,
+`x-powered-by`, and middleware — onto it, and resolves to that same app.
+
+### Promise targets
+
+`createApp` also accepts an app or router wrapped in a **promise**, so CommonJS (or any
+code that cannot `await`) can compose without an async main:
+
+```js
+// server.js — CommonJS
+const { createApp } = require('simpleexpress');
+
+const appPromise = createApp(__dirname);
+createApp(appPromise, `${__dirname}/extra`).then((app) => app.listen(3000));
+```
+
+**Always chain the final step (`listen`, an outer mount) onto the promise returned by the
+last `createApp` call.** Dropping an intermediate promise and chaining onto an earlier one
+lets requests arrive before the conventions are mounted.
+
+### Route modules that export a promise
+
+The `router` of a route module may be a promise resolving to a Router or app; the loader
+awaits it. This is the CommonJS twin of top-level await:
+
+```js
+// routes/users.cjs
+const { Router } = require('express');
+const { createApp } = require('simpleexpress');
+
+module.exports = {
+  path: '/users',
+  router: createApp(Router(), `${__dirname}/../domains/users`),
+};
+```
+
+In ESM, top-level await works directly instead (in `.mjs` files or `type: "module"`
+projects):
+
+```js
+// routes/users.mjs
+import { Router } from 'express';
+import { createApp } from 'simpleexpress';
+
+const router = Router();
+await createApp(router, `${import.meta.dirname}/../domains/users`);
+
+export default { path: '/users', router };
+```
+
+Nesting is recursive, so do not point a domain folder at itself or at a folder containing
+it — cycles would recurse forever.
 
 ## Errors
 
@@ -154,6 +243,7 @@ Each app and sub-app gets its own interface, with no module augmentation to coll
 
 ```ts
 import path from 'node:path';
+import { Router } from 'express';
 import type { Pool } from 'pg';
 import { createApp } from 'simpleexpress';
 import type { AdminDatabase, AuditClient } from './admin/types.js';
@@ -169,14 +259,17 @@ interface AdminPlugins {
 const app = await createApp<MainPlugins>(import.meta.dirname);
 app.locals.plugins.database.query('select 1');
 
-const admin = await createApp<AdminPlugins>(path.join(import.meta.dirname, 'admin'));
+const admin = await createApp<AdminPlugins>(Router(), path.join(import.meta.dirname, 'admin'));
 app.use('/admin', admin);
 ```
 
-`SimpleExpressApp<Plugins>` is exported for annotating helpers. Express doesn't carry an
-app's plugin type into `req.app`, so narrow `req.app.locals.plugins as MainPlugins` inside
-route or middleware handlers. Single-app projects can still augment `PluginRegistry`
-globally, but avoid it with multiple apps since augmentations merge project-wide.
+`SimpleExpressApp<Plugins>` and `SimpleExpressRouter<Plugins>` are exported for annotating
+helpers. Both brands are compile-time only: the app carries its plugins on `locals`, and
+the router carries a phantom marker so `app.use('/admin', admin)` stays typed while the
+router itself never pretends to have plugins at runtime. Express doesn't carry an app's
+plugin type into `req.app`, so narrow `req.app.locals.plugins as MainPlugins` inside route
+or middleware handlers. Single-app projects can still augment `PluginRegistry` globally,
+but avoid it with multiple apps since augmentations merge project-wide.
 
 ## API reference
 
@@ -185,6 +278,16 @@ createApp<Plugins extends object = PluginRegistry>(
   rootDir: string,
   options?: CreateAppOptions,
 ): Promise<SimpleExpressApp<Plugins>>;
+createApp<Plugins extends object = PluginRegistry>(
+  app: Express | Promise<Express>,
+  rootDir: string,
+  options?: CreateAppOptions,
+): Promise<SimpleExpressApp<Plugins>>;
+createApp<Plugins extends object = PluginRegistry>(
+  router: Router | Promise<Router>,
+  rootDir: string,
+  options?: CreateAppOptions,
+): Promise<SimpleExpressRouter<Plugins>>;
 loadRoutes(dir: string): Promise<RouteModule[]>;
 loadMiddleware(dir: string): Promise<MiddlewareModule[]>;
 loadPlugins(dir: string): Promise<PluginRegistry>;
@@ -213,6 +316,10 @@ interface PluginRegistry {
 type SimpleExpressApp<Plugins extends object = PluginRegistry> = Express & {
   locals: Express.Locals & { plugins: Plugins };
 };
+interface SimpleExpressRouter<Plugins extends object = PluginRegistry> extends Router {
+  /** Phantom marker for the host app's plugin shape. Never present at runtime. */
+  readonly [simpleExpressPlugins]?: Plugins;
+}
 ```
 
 ## Migrating from 1.x
