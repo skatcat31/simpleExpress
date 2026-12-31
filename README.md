@@ -220,6 +220,37 @@ export default { path: '/users', router };
 Nesting is recursive, so do not point a domain folder at itself or at a folder containing
 it — cycles would recurse forever.
 
+### Parameterized mount paths
+
+A module `path` is mounted with `app.use(path, router)` — an Express **prefix**, not a
+route registration. `:params` inside it are consumed at the mount boundary, so a plain
+router sees `req.params = {}` for them. Opt the module router in to see its own:
+
+```js
+const router = Router({ mergeParams: true });
+// ...
+export default { path: '/pets/:petId', router };
+```
+
+To share consumed values with nested modules, snapshot them under `res.locals.params` —
+a single namespaced key, never top-level `res.locals` keys, because templates render
+`res.locals` and a raw value there could collide with a scrubbed one another router
+stored:
+
+```js
+// pets/middleware/10-snapshot.js
+export default {
+  before: true,
+  middleware: (req, res, next) => {
+    res.locals.params = { ...res.locals.params, ...req.params };
+    next();
+  },
+};
+```
+
+Children read `res.locals.params.petId`. `req.params` accumulates across nesting only
+when every router in the chain is created with `Router({ mergeParams: true })`.
+
 ## Errors
 
 Loader failures throw a `LoaderError` with a message, the offending `filePath`, and any
