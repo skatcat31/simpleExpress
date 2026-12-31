@@ -175,6 +175,12 @@ tests rather than real-filesystem fixtures.
 - Keep side effects (listening, binding ports, reading TLS files, logging) out of
   loading and app-creation functions.
 - Follow Express 5 path/type semantics; do not reintroduce Express 4-only assumptions.
+- Mount `path` values are Express prefixes: `:params` there are consumed at the mount
+  boundary and are not visible in a plain router's `req.params`. This is by-design
+  Express behavior — do not add loader validation for it. Consumers opt in with
+  `Router({ mergeParams: true })` or pass values down via `res.locals.params`
+  (namespaced; never top-level `res.locals` keys, to avoid colliding with rendering
+  values). Documented in the README and the bundled Agent Skill.
 - Validate user-supplied options (directory strings, etc.) at the boundary and throw
   clear `TypeError`s.
 - Wrap module load failures with context about which file/directory failed and preserve
