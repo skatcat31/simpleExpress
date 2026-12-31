@@ -145,8 +145,9 @@ The package also distributes an Agent Skill: `skills/simpleexpress-domain-archit
 ships in the npm package (`files`), and `src/cli/install-skill.ts` — the
 `simpleexpress-skill` bin — symlinks (or copies, with `--copy`) it into a consumer
 project's `.agents/skills/` and `.claude/skills/` folders. The CLI module performs its
-install on import (no export guard), emits no declarations, and is covered by module-mock
-tests rather than real-filesystem fixtures.
+install on import (no export guard), relies on `import.meta.url` (tsup `shims` keeps the
+CJS build working), emits no declarations, and is covered by module-mock tests rather
+than real-filesystem fixtures.
 
 ## TypeScript rules
 
