@@ -1,6 +1,6 @@
 {
   "name": "simpleexpress",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "A simple modular express server with auto loading",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -20,8 +20,12 @@
     "./package.json": "./package.json"
   },
   "files": [
-    "dist"
+    "dist",
+    "skills"
   ],
+  "bin": {
+    "simpleexpress-skill": "./dist/cli/install-skill.js"
+  },
   "engines": {
     "node": ">=20"
   },

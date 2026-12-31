@@ -271,6 +271,25 @@ plugin type into `req.app`, so narrow `req.app.locals.plugins as MainPlugins` in
 or middleware handlers. Single-app projects can still augment `PluginRegistry` globally,
 but avoid it with multiple apps since augmentations merge project-wide.
 
+## Agent Skill
+
+The package ships an Agent Skill, `simpleexpress-domain-architecture`, that teaches AI
+coding agents to organize Express 5 apps the simpleexpress way: domains as folders inside
+`routes/`, colocated services and schemas, and recursive mounting.
+
+Install it into the current project with the bundled CLI:
+
+```sh
+npx simpleexpress-skill          # symlink into .agents/skills/ and .claude/skills/
+npx simpleexpress-skill --copy   # copy the files instead of symlinking
+npx simpleexpress-skill --help
+```
+
+Run it from the project root. By default the CLI creates relative symlinks to the
+installed package and replaces them on re-run; use `--copy` when your tooling cannot
+follow symlinks. The skill source also ships inside the package under
+`skills/simpleexpress-domain-architecture/`, so you can copy it by hand if you prefer.
+
 ## API reference
 
 ```ts
