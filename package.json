@@ -24,7 +24,7 @@
     "skills"
   ],
   "bin": {
-    "simpleexpress-skill": "./dist/cli/install-skill.js"
+    "simpleexpress-skill": "dist/cli/install-skill.js"
   },
   "engines": {
     "node": ">=20"
