@@ -1,4 +1,4 @@
-import { access } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,5 +31,12 @@ describe('package exports', () => {
   it('ships declaration files for both entry points', async () => {
     await expect(access(path.join(packageRoot, 'dist/index.d.ts'))).resolves.toBeUndefined();
     await expect(access(path.join(packageRoot, 'dist/index.d.cts'))).resolves.toBeUndefined();
+  });
+
+  it('ships the skill installer binary with a shebang', async () => {
+    const binPath = path.join(packageRoot, 'dist/cli/install-skill.js');
+    await expect(access(binPath)).resolves.toBeUndefined();
+    const contents = await readFile(binPath, 'utf8');
+    expect(contents.startsWith('#!/usr/bin/env node')).toBe(true);
   });
 });

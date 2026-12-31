@@ -141,6 +141,13 @@ Conventions and invariants:
   compatibility with single-app projects. Keep this augmentation in `src/types.ts` and
   ensure it ships in the built declarations.
 
+The package also distributes an Agent Skill: `skills/simpleexpress-domain-architecture/`
+ships in the npm package (`files`), and `src/cli/install-skill.ts` — the
+`simpleexpress-skill` bin — symlinks (or copies, with `--copy`) it into a consumer
+project's `.agents/skills/` and `.claude/skills/` folders. The CLI module performs its
+install on import (no export guard), emits no declarations, and is covered by module-mock
+tests rather than real-filesystem fixtures.
+
 ## TypeScript rules
 
 - Keep strict compiler options from `tsconfig.json` enabled: `strict`,
@@ -194,6 +201,10 @@ Conventions and invariants:
   paths, ENOTDIR, broken symlinks, symlink loops). Use isolated module mocks only for
   defensive error-shape branches that are impractical to trigger with the real filesystem
   (see `test/loader-fs-mocks.test.ts`).
+- The `simpleexpress-skill` CLI runs its side effect on import; `test/install-skill.test.ts`
+  re-imports it per test with `vi.resetModules()` and mocked `node:fs/promises`,
+  `process.exit`, and console functions. `test/exports.test.ts` guards the built bin's
+  shebang.
 - Add a regression test for every bug fix.
 
 ## Code style

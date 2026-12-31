@@ -20,8 +20,12 @@
     "./package.json": "./package.json"
   },
   "files": [
-    "dist"
+    "dist",
+    "skills"
   ],
+  "bin": {
+    "simpleexpress-skill": "./dist/cli/install-skill.js"
+  },
   "engines": {
     "node": ">=20"
   },
