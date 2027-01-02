@@ -214,6 +214,9 @@ and is covered by module-mock tests rather than real-filesystem fixtures.
   re-imports it per test with `vi.resetModules()` and mocked `node:fs/promises`,
   `process.exit`, and console functions. `test/exports.test.ts` guards the built bin's
   shebang.
+- `test/skill-frontmatter.test.ts` keeps the bundled skill's YAML frontmatter parser-safe:
+  the name matches the folder, the description is within the 1024-character limit, and
+  plain scalars never contain `': '`, which strict YAML parsers reject.
 - Add a regression test for every bug fix.
 
 ## Code style

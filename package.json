@@ -1,6 +1,6 @@
 {
   "name": "simpleexpress",
-  "version": "2.3.2",
+  "version": "2.3.3",
   "description": "A simple modular express server with auto loading",
   "type": "module",
   "main": "./dist/index.cjs",
