@@ -13,6 +13,10 @@ Written in TypeScript for ESM and CommonJS, with declarations for both. Requires
 npm install simpleexpress
 ```
 
+Using an AI coding agent? Run `npx simpleexpress-skill` once so it scaffolds
+routes, middleware, and plugins the simpleexpress way (see
+[Agent Skill](#agent-skill)).
+
 ```js
 import { createApp } from 'simpleexpress';
 
@@ -308,18 +312,24 @@ The package ships an Agent Skill, `simpleexpress-domain-architecture`, that teac
 coding agents to organize Express 5 apps the simpleexpress way: domains as folders inside
 `routes/`, colocated services and schemas, and recursive mounting.
 
-Install it into the current project with the bundled CLI:
+Install it with the bundled CLI:
 
 ```sh
 npx simpleexpress-skill          # symlink into .agents/skills/ and .claude/skills/
 npx simpleexpress-skill --copy   # copy the files instead of symlinking
+npx simpleexpress-skill --global # install into ~/.agents/skills/ and ~/.claude/skills/
 npx simpleexpress-skill --help
 ```
 
-Run it from the project root. By default the CLI creates relative symlinks to the
-installed package and replaces them on re-run; use `--copy` when your tooling cannot
-follow symlinks. The skill source also ships inside the package under
-`skills/simpleexpress-domain-architecture/`, so you can copy it by hand if you prefer.
+Run the project form from the project root. By default the CLI creates relative
+symlinks to the installed package and replaces them on re-run; use `--copy` when your
+tooling cannot follow symlinks. `--global` installs the skill for every project on the
+machine instead; it always copies, because a symlink into `node_modules` or the npx
+cache breaks when the package is updated or removed. Both forms target
+`.agents/skills/` (OpenCode and other tools that follow the Agent Skills standard) and
+`.claude/skills/` (Claude Code) at the same time. The skill source also ships inside
+the package under `skills/simpleexpress-domain-architecture/`, so you can copy it by
+hand if you prefer.
 
 ## API reference
 

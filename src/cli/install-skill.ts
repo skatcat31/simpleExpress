@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,19 +15,26 @@ const args = new Set(process.argv.slice(2));
 if (args.has('--help') || args.has('-h')) {
   console.log(`Usage: npx simpleexpress-skill [options]
 
-Symlinks the ${SKILL_NAME} Agent Skill into .agents/skills/ and .claude/skills/.
+Installs the ${SKILL_NAME} Agent Skill into .agents/skills/ and .claude/skills/.
 
 Options:
   --copy       Copy files instead of creating symlinks
+  --global     Install into ~/.agents/skills/ and ~/.claude/skills/ for every
+               project; always copies, since symlinks into node_modules or the
+               npx cache break when the package changes
   -h, --help   Show this help message
 `);
   process.exit(0);
 }
 
-const useCopy = args.has('--copy');
+const isGlobal = args.has('--global');
+// Global installs must be self-contained: a symlink into node_modules or the
+// npx cache breaks as soon as the package is updated, pruned, or reinstalled.
+const useCopy = args.has('--copy') || isGlobal;
+const baseDir = isGlobal ? os.homedir() : process.cwd();
 const targets = [
-  path.join(process.cwd(), '.agents', 'skills', SKILL_NAME),
-  path.join(process.cwd(), '.claude', 'skills', SKILL_NAME),
+  path.join(baseDir, '.agents', 'skills', SKILL_NAME),
+  path.join(baseDir, '.claude', 'skills', SKILL_NAME),
 ];
 
 async function installSkill(): Promise<void> {
@@ -41,7 +49,7 @@ async function installSkill(): Promise<void> {
       await fs.symlink(relativeSource, targetDir, 'dir');
     }
 
-    const relTarget = path.relative(process.cwd(), targetDir);
+    const relTarget = path.relative(baseDir, targetDir);
     console.log(`${useCopy ? 'Copied' : 'Linked'} ${SKILL_NAME} -> ${relTarget}`);
   }
 }
