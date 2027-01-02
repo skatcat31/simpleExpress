@@ -1,6 +1,6 @@
 ---
 name: simpleexpress-domain-architecture
-description: Use when scaffolding, adding, or organizing routes, middleware, plugins, or services in an Express 5 application built with simpleexpress, or when deciding how to structure a new Express 5 API. Covers simpleexpress conventions: auto-loaded routes/, middleware/, and plugins/ folders and domain-first folder organization.
+description: Use when scaffolding, adding, or organizing routes, middleware, plugins, or services in an Express 5 application built with simpleexpress, or when deciding how to structure a new Express 5 API. Covers the simpleexpress conventions for auto-loaded routes/, middleware/, and plugins/ folders and domain-first folder organization.
 ---
 
 # `simpleexpress` Domain-Driven Architecture
